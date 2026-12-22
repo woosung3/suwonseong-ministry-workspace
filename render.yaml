@@ -1,0 +1,19 @@
+# Render Free Web Service ($0/월 24시간 시연·테스트용) 자동 배포 설정
+services:
+  - type: web
+    name: suwonseong-ministry-workspace
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "10000"
+      - key: ROSTER_MODE
+        value: suwonseong_youth
+      - key: APP_SECRET_KEY
+        generateValue: true

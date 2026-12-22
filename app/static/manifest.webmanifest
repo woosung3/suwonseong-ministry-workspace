@@ -1,0 +1,10 @@
+{
+  "name": "수원성교회 청년공동체 (2027 UBUNTU)",
+  "short_name": "수원성 청년",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#2B381B",
+  "lang": "ko",
+  "description": "수원성교회 청년공동체 교역자 공동 사역관리 및 AI 목회 비서 시스템"
+}

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#F1EFE9">
+  <title>수원성교회 청년공동체 · 2027 UBUNTU</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,400;0,600;0,700;0,800;1,400&display=swap">
+  <link rel="stylesheet" href="/css/app.css?v=202709">
+</head>
+<body>
+  <!-- Auth Screen (Exact CSS Design Awards Editorial Layout) -->
+  <div id="auth-screen" class="auth-screen hidden">
+    <div class="auth-cssda-wrap">
+      <div class="auth-cssda-top">
+        <img src="/img/suwonseong-logo.png?v=202707" alt="수원성 청년공동체" class="cssda-brand-logo">
+        <span class="cssda-kicker">2027 UBUNTU · MINISTRY WORKSPACE</span>
+      </div>
+
+      <div class="auth-cssda-hero">
+        <div class="auth-cssda-poster">
+          <img src="/img/ubuntu-banner-2027.jpg?v=202707" alt="2027 수원성 청년공동체 UBUNTU 우리가 답이다">
+        </div>
+        <div class="auth-cssda-side">
+          <div class="cssda-seal" aria-hidden="true">
+            <svg width="108" height="108" viewBox="0 0 120 120">
+              <defs><path id="authSealPath" d="M 60,60 m -42,0 a 42,42 0 1,1 84,0 a 42,42 0 1,1 -84,0"/></defs>
+              <circle cx="60" cy="60" r="56" fill="none" stroke="#282828" stroke-width="1.2"/>
+              <text font-size="8.5" font-weight="700" letter-spacing="2.8" fill="#282828">
+                <textPath href="#authSealPath" startOffset="4%">SUWONSEONG YOUTH · 2027 UBUNTU ·</textPath>
+              </text>
+              <line x1="42" y1="49" x2="78" y2="49" stroke="#282828" stroke-width="1"/>
+              <text x="60" y="63" text-anchor="middle" font-size="11" font-weight="800" letter-spacing="1.6" fill="#282828">UBUNTU</text>
+              <line x1="42" y1="69" x2="78" y2="69" stroke="#282828" stroke-width="1"/>
+            </svg>
+          </div>
+          <h1 class="auth-cssda-title">수원성교회 청년공동체</h1>
+          <div class="auth-cssda-sub">MINISTRY WORKSPACE<br>—<br>SEOUL / SUWON</div>
+        </div>
+      </div>
+
+      <div class="auth-cssda-panel">
+        <div class="auth-card">
+          <div class="auth-tabs">
+            <button class="auth-tab active" data-auth-tab="login">교역자 로그인</button>
+            <button class="auth-tab" data-auth-tab="invite">초대 코드 가입</button>
+          </div>
+
+          <form id="login-form" class="auth-form">
+            <div class="form-group">
+              <label for="login-email">EMAIL</label>
+              <input id="login-email" type="email" required placeholder="yoon@suwonseong.local" autocomplete="username">
+            </div>
+            <div class="form-group">
+              <label for="login-password">PASSWORD</label>
+              <input id="login-password" type="password" required placeholder="비밀번호 입력" autocomplete="current-password">
+            </div>
+            <div id="login-error" class="alert alert-danger hidden"></div>
+            <div style="margin-top:16px;">
+              <button type="submit" class="cust-btn cust-btn-lg">LOGIN →</button>
+            </div>
+            <div class="auth-oauth-note">
+              <span>Google Workspace OAuth</span>
+              <small>교회 Google OAuth 클라이언트 키 등록 시 자동 활성화</small>
+            </div>
+          </form>
+
+          <form id="invite-form" class="auth-form hidden">
+            <div class="form-group">
+              <label for="inv-token">초대 코드</label>
+              <input id="inv-token" type="text" required placeholder="관리자에게 전달받은 초대 코드 입력">
+            </div>
+            <div class="form-group">
+              <label for="inv-name">이름</label>
+              <input id="inv-name" type="text" required placeholder="예: 홍길동">
+            </div>
+            <div class="form-group">
+              <label for="inv-password">새 비밀번호 (8자 이상)</label>
+              <input id="inv-password" type="password" required minlength="8" placeholder="8자 이상 입력">
+            </div>
+            <div id="invite-error" class="alert alert-danger hidden"></div>
+            <div style="margin-top:16px;">
+              <button type="submit" class="cust-btn cust-btn-lg">ACCEPT INVITE →</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="demo-accounts-box" class="demo-accounts-panel hidden">
+          <div class="cssda-kicker" style="margin-bottom:6px;">YOUTH MINISTRY ROSTER · 7 PASTORS</div>
+          <div class="demo-header">청년공동체 교역자 빠른 로그인 <span>(PW: <code>suwon2026!</code>)</span></div>
+          <div id="demo-accounts-list" class="demo-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace Shell (Exact CSS Design Awards Header + Slide-Out Drawer + Clean Container) -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="cssda-header">
+      <div class="cssda-header-inner">
+        <div class="header-col header-left">
+          <a href="#dashboard" class="cssda-logo-link" title="수원성교회 청년공동체 홈">
+            <img src="/img/suwonseong-logo.png?v=202707" alt="수원성 청년공동체" class="cssda-brand-logo">
+          </a>
+        </div>
+
+        <nav class="header-col header-center" aria-label="주요 메뉴">
+          <a href="#dashboard" class="top-nav-link" data-view="dashboard">홈</a>
+          <a href="#calendar" class="top-nav-link" data-view="calendar">일정</a>
+          <a href="#sermons" class="top-nav-link" data-view="sermons">설교</a>
+          <a href="#cuesheets" class="top-nav-link" data-view="cuesheets">큐시트</a>
+          <a href="#ads" class="top-nav-link" data-view="ads">광고</a>
+          <a href="#reports" class="top-nav-link" data-view="reports">주간보고</a>
+          <a href="#office" class="top-nav-link" data-view="office">차량·행정</a>
+          <a href="#assistant" class="top-nav-link" data-view="assistant">AI비서</a>
+        </nav>
+
+        <div class="header-col header-right">
+          <button id="btn-cssda-menu" class="cssda-hamburger" title="전체 메뉴" aria-label="전체 메뉴 열기">
+            <span></span><span></span><span></span>
+          </button>
+
+          <button id="btn-search-toggle" class="cssda-icon-btn" title="통합 검색 (⌘K)" aria-label="통합 검색">
+            <span id="search-icon-slot"></span>
+          </button>
+
+          <div class="notif-wrap">
+            <button id="btn-notif" class="cssda-icon-btn" title="알림센터" aria-label="알림센터">
+              <span id="bell-icon-slot"></span>
+              <span id="notif-badge" class="notif-dot hidden"></span>
+            </button>
+            <div id="notif-panel" class="notif-panel hidden"></div>
+          </div>
+
+          <div class="user-menu-wrap">
+            <button id="btn-user-menu" class="user-trigger">
+              <span id="topbar-user-avatar"></span>
+              <span id="topbar-user-name"></span>
+            </button>
+            <div id="user-dropdown" class="user-dropdown hidden">
+              <div style="padding:10px 12px;border-bottom:1px solid var(--border);margin-bottom:6px;">
+                <div id="dd-user-full" style="font-weight:800;font-size:13px;"></div>
+                <div id="dd-user-role" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
+              </div>
+              <button class="btn btn-sm btn-ghost btn-block" style="justify-content:flex-start;" onclick="document.getElementById('user-dropdown').classList.add('hidden');location.hash='#my-ministry'">나의 사역 보기</button>
+              <button class="btn btn-sm btn-ghost btn-block" style="justify-content:flex-start;" onclick="document.getElementById('user-dropdown').classList.add('hidden');openEventModal()">+ 빠른 일정 등록</button>
+              <button class="btn btn-sm btn-ghost btn-block" style="justify-content:flex-start;" onclick="document.getElementById('user-dropdown').classList.add('hidden');location.hash='#assistant'">카톡 공지 AI 분석</button>
+              <button id="btn-logout" class="btn btn-sm btn-ghost btn-block" style="justify-content:flex-start;color:var(--red);margin-top:4px;border-top:1px solid var(--border);">로그아웃</button>
+            </div>
+          </div>
+
+          <button class="cust-btn header-submit-btn" onclick="openEventModal()">일정등록</button>
+        </div>
+      </div>
+
+      <!-- Collapsible Search Bar (CSSDA style) -->
+      <div id="cssda-search-bar" class="cssda-search-bar hidden">
+        <form id="global-search-form" class="cssda-search-form">
+          <input id="global-search-input" type="search" placeholder="설교자, 일정, 주간보고, 회식 장소 등 검색 (예: 이우성 다음 설교) ...">
+          <button type="submit" class="cust-btn">SEARCH</button>
+          <button type="button" id="btn-search-close" class="cssda-icon-btn" aria-label="검색 닫기">&times;</button>
+        </form>
+      </div>
+    </header>
+
+    <!-- CSSDA Full-Height Slide-Out Menu Drawer (All 16 Workspace Views) -->
+    <div id="cssda-drawer-backdrop" class="cssda-drawer-backdrop hidden"></div>
+    <aside id="sidebar" class="cssda-drawer" aria-label="전체 메뉴">
+      <div class="drawer-head">
+        <img src="/img/suwonseong-logo.png?v=202707" alt="수원성 청년공동체" class="cssda-brand-logo" style="height:26px;">
+        <button id="btn-drawer-close" class="cssda-icon-btn" aria-label="메뉴 닫기">&times;</button>
+      </div>
+
+      <nav id="sidebar-nav" class="drawer-nav">
+        <div class="nav-group-label">WORKSPACE</div>
+        <a href="#dashboard" class="nav-item" data-view="dashboard"><span>대시보드 · 홈</span><small>HOME</small></a>
+        <a href="#calendar" class="nav-item" data-view="calendar"><span>통합 일정</span><small>CALENDAR</small></a>
+        <a href="#my-ministry" class="nav-item" data-view="my-ministry"><span>나의 사역</span><small>MY MINISTRY</small></a>
+
+        <div class="nav-group-label">WORSHIP · SERMON · ADS</div>
+        <a href="#sermons" class="nav-item" data-view="sermons"><span>설교 일정</span><small>SERMONS</small></a>
+        <a href="#assignments" class="nav-item" data-view="assignments"><span>사역 분장 · 예배위원</span><small>ROSTER</small></a>
+        <a href="#cuesheets" class="nav-item" data-view="cuesheets"><span>예배 큐시트 · 공유자료</span><small>CUESHEET</small></a>
+        <a href="#ads" class="nav-item" data-view="ads"><span>광고관리 · 포스터</span><small>MEDIA ADS</small></a>
+
+        <div class="nav-group-label">ADMIN · CARE · PROJECTS</div>
+        <a href="#office" class="nav-item" data-view="office"><span>공동 행정실 (차량·공간·비품)</span><small>OFFICE</small></a>
+        <a href="#reports" class="nav-item" data-view="reports"><span>주간보고 · 담임목사 보고</span><small>REPORTS</small></a>
+        <a href="#education" class="nav-item" data-view="education"><span>양육 과정</span><small>EDUCATION</small></a>
+        <a href="#projects" class="nav-item" data-view="projects"><span>행사 및 프로젝트</span><small>PROJECTS</small></a>
+        <a href="#staff-events" class="nav-item" data-view="staff-events"><span>교역자 일정</span><small>STAFF</small></a>
+
+        <div class="nav-group-label">ARCHIVE · AI</div>
+        <a href="#announcements" class="nav-item" data-view="announcements"><span>공지사항</span><small>NOTICES</small></a>
+        <a href="#documents" class="nav-item" data-view="documents"><span>자료실</span><small>ARCHIVE</small></a>
+        <a href="#assistant" class="nav-item nav-accent" data-view="assistant"><span>AI 목회 비서</span><small>AI PARSER</small></a>
+        <a href="#admin" class="nav-item admin-only" data-view="admin"><span>설정 · 권한 관리</span><small>ADMIN</small></a>
+      </nav>
+
+      <div class="drawer-footer">
+        <div class="realtime-pill"><span id="sse-dot" class="dot"></span><span id="sse-label">실시간 동기화</span> <span id="demo-badge-mini" class="hidden" style="margin-left:auto;font-weight:700;color:var(--violet);">LOCAL TEST</span></div>
+        <div class="drawer-motto">2027 UBUNTU · I AM BECAUSE WE ARE</div>
+      </div>
+    </aside>
+
+    <!-- Main Content Container (CSSDA 1280px Centered Editorial Canvas) -->
+    <div class="main-wrapper">
+      <div id="topbar-view-title" class="sr-only">대시보드</div>
+      <main id="main-content" class="main-content">
+        <div class="loading-box">화면을 불러오는 중입니다...</div>
+      </main>
+
+      <footer class="cssda-footer">
+        <div class="cssda-footer-inner">
+          <div style="display:flex;align-items:center;gap:14px;">
+            <img src="/img/suwonseong-logo.png?v=202707" alt="수원성 청년공동체" style="height:22px;opacity:0.85;">
+            <span class="cssda-footer-copy">2027 UBUNTU · “우리가 답이다” (에베소서 2:21–22)</span>
+          </div>
+          <div class="cssda-footer-meta">SUWONSEONG CHURCH YOUTH COMMUNITY · ASIA/SEOUL</div>
+        </div>
+      </footer>
+    </div>
+
+    <button id="btn-scroll-top" class="cssda-scroll-top" title="맨 위로" aria-label="맨 위로">↑</button>
+
+    <!-- Mobile Bottom Nav -->
+    <nav class="mobile-bottom-nav">
+      <a href="#dashboard" data-view="dashboard">홈</a>
+      <a href="#calendar" data-view="calendar">일정</a>
+      <button id="mobile-quick-btn" class="mobile-fab">+ 등록</button>
+      <a href="#office" data-view="office">차량·행정</a>
+      <button id="mobile-more-btn">메뉴</button>
+    </nav>
+  </div>
+
+  <!-- Global Modal & Toast -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <h3 id="modal-title"></h3>
+        <button id="modal-close" class="cssda-icon-btn" aria-label="닫기">&times;</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/js/icons.js?v=202707"></script>
+  <script src="/js/api.js?v=202707"></script>
+  <script src="/js/views_core.js?v=202709"></script></script>
+  <script src="/js/views_work.js?v=202707"></script>
+  <script src="/js/views_youth.js?v=202707"></script>
+  <script src="/js/views_office.js?v=202707"></script>
+  <script src="/js/app.js?v=202707"></script>
+</body>
+</html>
