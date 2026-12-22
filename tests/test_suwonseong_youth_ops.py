@@ -438,6 +438,119 @@ class TestSuwonseongYouthOps(unittest.TestCase):
             if stored.exists():
                 stored.unlink()
 
+    def test_12_knowledge_md_bulk_upload_and_thanksgiving_precedent_search(self):
+        """MD 주간보고서·큐시트 일괄 업로드, '추수감사절' 유의어 전례 검색(챙겨야 할 것들+어떻게 했는지), 제한 문서 RBAC 차단."""
+        import urllib.parse
+        admin = self._client()
+        admin.login("woosung@suwonseong.test")
+        pastor = self._client()
+        pastor.login("pastor.park@suwonseong.test")
+
+        md_cue = """# 2025-11-16 추수감사주일 청년예배 큐시트
+| 순서 | 시간 | 내용 | 준비사항 |
+| --- | --- | --- | --- |
+| 예배로 초청 | 13:30 | 추수감사주일 개회 | 강대상 과일 바구니 배치 사전 확인 |
+| 특송 | 13:55 | 연합 찬양팀 특송 | 핸드마이크 4대 및 반주 음향 리허설 필수 |
+
+## 예배 특이사항 및 준비 체크리스트
+- [ ] 추수감사헌금 봉투 예배당 입구 비치 확인
+- [ ] 예배 후 강단 과일 나눔 박스 포장 준비 (새가족 우선 전달)
+"""
+        md_rep = """# 2025-11-19 수원성 청년공동체 주간보고서
+## 지난주 사역 보고
+- 11월 16일 추수감사주일 청년예배 대면 218명 참석, 감사카드 벽면 전시 진행.
+- 예배 후 과일 나눔 봉사로 지역 이웃 15가정 전달 완료.
+
+## 논의 및 유의사항
+- 내년 추수감사주일에는 감사카드 펜 수량을 넉넉히 준비 필요.
+"""
+        md_secret = """# 2025-11-20 비공개 심방 기록
+## 추수감사주일 가정 심방 상담
+- 민감한 가정 건강 문제 기도제목 기록.
+"""
+        st1, bulk1 = admin.req("POST", "/api/knowledge/bulk", {
+            "docs": [
+                {"source_filename": "2025-11-16_추수감사주일_큐시트.md", "content_md": md_cue},
+                {"source_filename": "2025-11-19_주간보고서.md", "content_md": md_rep},
+                {"source_filename": "2025-11-20_비공개심방.md", "content_md": md_secret, "is_restricted": 1},
+            ]
+        })
+        self.assertEqual(st1, 201)
+        self.assertEqual(bulk1["created"], 3)
+        self.assertEqual(bulk1["docs"][0]["doc_type"], "예배 큐시트")
+        self.assertEqual(bulk1["docs"][0]["doc_date"], "2025-11-16")
+        self.assertEqual(bulk1["docs"][1]["doc_type"], "주간보고서")
+
+        # Duplicate re-upload must update in-place without creating duplicates
+        st2, bulk2 = admin.req("POST", "/api/knowledge/bulk", {
+            "docs": [{"source_filename": "2025-11-16_추수감사주일_큐시트.md", "content_md": md_cue}]
+        })
+        self.assertEqual(st2, 201)
+        self.assertEqual(bulk2["created"], 0)
+        self.assertEqual(bulk2["updated"], 1)
+
+        # Search '추수감사절' (synonym expands to '추수감사주일'!) as regular pastor:
+        # Must find the 2 public docs and NEVER expose the restricted doc!
+        q_enc = urllib.parse.quote("추수감사절")
+        _, kres = pastor.req("GET", f"/api/knowledge?q={q_enc}")
+        brief = kres["precedent_brief"]
+        self.assertEqual(brief["total_docs"], 2)
+        self.assertEqual(brief["years_covered"], [2025])
+        chk_joined = " ".join(c["item"] for c in brief["checklist_to_prepare"])
+        self.assertIn("추수감사헌금 봉투", chk_joined)
+        self.assertIn("강단 과일", chk_joined)
+        how_joined = " ".join(sn["text"] for p in brief["how_we_did_it"] for sn in p["snippets"])
+        self.assertIn("감사카드 벽면 전시", how_joined)
+        self.assertNotIn("민감한 가정 건강", how_joined)
+
+        # Direct GET to restricted doc must be 403 for regular pastor
+        secret_id = bulk1["docs"][2]["id"]
+        st_sec, _ = pastor.req("GET", f"/api/knowledge/{secret_id}", expect_error=True)
+        self.assertEqual(st_sec, 403)
+
+        # Global search /api/search?q=추수감사절 also surfaces knowledge_precedents!
+        _, gres = pastor.req("GET", f"/api/search?q={q_enc}")
+        self.assertIsNotNone(gres.get("knowledge_precedents"))
+        self.assertEqual(gres["knowledge_precedents"]["total_docs"], 2)
+
+    def test_13_swswedding_sync_idempotent_and_malformed_time_safe(self):
+        """swsyouth.org 결혼일정 JSON 동기화: [본식: HH:MM~HH:MM] 추출, undefined 시간 안전 처리, 중복 방지."""
+        admin = self._client()
+        admin.login("woosung@suwonseong.test")
+        sample_feed = [
+            {
+                "w_date": "2027-04-17",
+                "w_time": "11:00~14:00",
+                "location": "경기도 수원시 팔달구 웨딩홀 3층 그랜드홀",
+                "content": "[본식: 12:00~13:00] 홍길동·김영희 결혼예식",
+            },
+            {
+                "w_date": "2027-05-08",
+                "w_time": "undefined~15:30",
+                "location": "수원성교회 본당",
+                "content": "[본식: 13:30~14:30] 청년부 결혼 축복예식",
+            },
+        ]
+        st1, res1 = admin.req("POST", "/api/integrations/swswedding/sync", {"items": sample_feed})
+        self.assertEqual(st1, 200)
+        self.assertEqual(res1["created"], 2)
+        self.assertEqual(res1["updated"], 0)
+
+        # Re-sync must update in-place with 0 new duplicates
+        st2, res2 = admin.req("POST", "/api/integrations/swswedding/sync", {"items": sample_feed})
+        self.assertEqual(st2, 200)
+        self.assertEqual(res2["created"], 0)
+        self.assertEqual(res2["updated"], 2)
+
+        # Verify events landed under '결혼' category with exact ceremony times
+        _, evs = admin.req("GET", "/api/events?start=2027-04-01&end=2027-05-31")
+        weddings = [e for e in evs["events"] if e.get("ministry_type_name") == "결혼"]
+        self.assertEqual(len(weddings), 2)
+        self.assertEqual(weddings[0]["start_time"], "12:00")
+        self.assertEqual(weddings[0]["end_time"], "13:00")
+        self.assertEqual(weddings[1]["start_time"], "13:30")
+        self.assertEqual(weddings[1]["end_time"], "14:30")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

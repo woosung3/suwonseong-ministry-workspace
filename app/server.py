@@ -53,6 +53,13 @@ from app.db import (
 )
 from app.services.ai_assistant import analyze_kakao_message, approve_extraction_result, search_workspace
 from app.services.hwp_parser import import_hwp_sermon_entries, parse_suwonseong_sermon_hwp
+from app.services.knowledge_service import (
+    bulk_import_knowledge_docs,
+    delete_knowledge_doc,
+    get_knowledge_doc,
+    search_knowledge_precedents,
+)
+from app.services.wedding_sync import sync_swswedding_to_calendar
 from app.services.office_service import (
     create_custom_form,
     create_equipment_loan,
@@ -1191,6 +1198,47 @@ class MinistryHandler(BaseHTTPRequestHandler):
                 "UPDATE custom_form_submissions SET status=?, review_note=?, reviewer_id=?, updated_at=? WHERE id=?",
                 (body.get("status", "승인"), body.get("review_note", ""), user["id"], now_iso(), int(m.group(1))),
             )
+            self._send_json({"ok": True})
+            return
+
+        # External Church Wedding Schedule Sync (swsyouth.org -> swswedding public JSON)
+        if path == "/api/integrations/swswedding/sync" and method == "POST":
+            body = self._read_json()
+            res = sync_swswedding_to_calendar(
+                conn,
+                user,
+                raw_items=body.get("items"),
+                api_url=body.get("api_url"),
+            )
+            self._send_json(res)
+            return
+
+        # Knowledge Archive (Markdown .md Weekly Reports / Cuesheets & Precedent Search)
+        if path == "/api/knowledge" and method == "GET":
+            res = search_knowledge_precedents(
+                conn,
+                user,
+                query=qs.get("q", ""),
+                doc_type=qs.get("doc_type", ""),
+                year=qs.get("year", ""),
+            )
+            self._send_json(res)
+            return
+
+        if path == "/api/knowledge/bulk" and method == "POST":
+            body = self._read_json()
+            docs_list = body.get("docs") or []
+            if not docs_list and body.get("content_md"):
+                docs_list = [body]
+            self._send_json(bulk_import_knowledge_docs(conn, user, docs_list), status=201)
+            return
+
+        m = re.match(r"^/api/knowledge/(\d+)$", path)
+        if m and method == "GET":
+            self._send_json({"doc": get_knowledge_doc(conn, user, int(m.group(1)))})
+            return
+        if m and method == "DELETE":
+            delete_knowledge_doc(conn, user, int(m.group(1)))
             self._send_json({"ok": True})
             return
 

@@ -833,15 +833,394 @@ window.openNewDocModal = function () {
   });
 };
 
+window.DocState = { tab: "archive", query: "", docType: "", year: "" };
+
+function highlightTermsHtml(rawText, terms) {
+  let html = esc(rawText || "");
+  if (!terms || !terms.length) return html;
+  const uniq = Array.from(new Set(terms.filter((t) => t && t.length >= 2))).sort((a, b) => b.length - a.length);
+  for (const t of uniq.slice(0, 10)) {
+    const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    html = html.replace(new RegExp(`(${escaped})`, "gi"), `<mark class="kw-mark">$1</mark>`);
+  }
+  return html;
+}
+
+function renderMarkdownHtml(mdText, highlightTerms = []) {
+  const lines = (mdText || "").split("\n");
+  const out = [];
+  let inList = false;
+  let inTable = false;
+  let tableHeaderDone = false;
+
+  const fmtInline = (s) => {
+    let h = highlightTermsHtml(s, highlightTerms);
+    h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
+    return h;
+  };
+  const closeBlocks = () => {
+    if (inList) { out.push("</ul>"); inList = false; }
+    if (inTable) { out.push("</tbody></table></div>"); inTable = false; tableHeaderDone = false; }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) { closeBlocks(); continue; }
+    if (/^---+$/.test(line)) { closeBlocks(); out.push("<hr style='border:none;border-top:1px solid var(--border-strong);margin:12px 0;'>"); continue; }
+
+    // Markdown table
+    if (line.startsWith("|") && line.endsWith("|")) {
+      if (inList) { out.push("</ul>"); inList = false; }
+      if (/^\|[\s|:-]+\|$/.test(line)) { tableHeaderDone = true; continue; }
+      const cells = line.slice(1, -1).split("|").map((c) => c.trim());
+      if (!inTable) {
+        inTable = true;
+        tableHeaderDone = false;
+        out.push(`<div class="table-wrap"><table><thead><tr>${cells.map((c) => `<th>${fmtInline(c)}</th>`).join("")}</tr></thead><tbody>`);
+      } else {
+        out.push(`<tr>${cells.map((c) => `<td>${fmtInline(c)}</td>`).join("")}</tr>`);
+      }
+      continue;
+    }
+
+    if (inTable) { out.push("</tbody></table></div>"); inTable = false; tableHeaderDone = false; }
+
+    // Headings
+    const hm = line.match(/^(#{1,3})\s+(.+)$/);
+    if (hm) {
+      closeBlocks();
+      const lvl = hm[1].length;
+      out.push(`<h${lvl}>${fmtInline(hm[2])}</h${lvl}>`);
+      continue;
+    }
+
+    // Bullet or checkbox list
+    const lm = line.match(/^([-*•]|\d+[.)])\s+(.+)$/);
+    if (lm) {
+      if (!inList) { out.push("<ul>"); inList = true; }
+      let body = lm[2];
+      const cm = body.match(/^\[([ xX])\]\s*(.+)$/);
+      if (cm) {
+        const checked = cm[1].toLowerCase() === "x";
+        out.push(`<li style="list-style:none;margin-left:-14px;">${checked ? "☑" : "☐"} ${fmtInline(cm[2])}</li>`);
+      } else {
+        out.push(`<li>${fmtInline(body)}</li>`);
+      }
+      continue;
+    }
+
+    closeBlocks();
+    out.push(`<p>${fmtInline(line)}</p>`);
+  }
+  closeBlocks();
+  return `<div class="md-render">${out.join("")}</div>`;
+}
+
+window.openKnowledgeDocModal = async function (docId, highlightTerms = []) {
+  try {
+    const res = await api(`/api/knowledge/${docId}`);
+    const d = res.doc;
+    const isAdmin = ["system_admin", "lead_pastor"].includes(window.AppState.user.role);
+    const canDel = isAdmin || d.uploaded_by === window.AppState.user.id;
+    openModal(`[${d.doc_type}] ${d.title}`, `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+        <span class="badge badge-confirmed">${esc(d.doc_type)}</span>
+        ${d.doc_date ? `<span class="badge badge-info">${esc(d.doc_date)}</span>` : (d.doc_year ? `<span class="badge badge-info">${d.doc_year}년</span>` : "")}
+        ${d.is_restricted ? `<span class="badge badge-restricted">제한 자료</span>` : ""}
+        ${(d.tags || []).map((t) => `<span class="badge badge-muted">#${esc(t)}</span>`).join("")}
+        ${d.source_filename ? `<span style="margin-left:auto;font-size:11.5px;color:var(--muted);">${esc(d.source_filename)}</span>` : ""}
+      </div>
+      ${renderMarkdownHtml(d.content_md, highlightTerms)}
+      <div class="modal-actions" style="justify-content:space-between;">
+        <div>${canDel ? `<button type="button" class="btn btn-sm btn-danger" id="btn-del-kdoc">문서 삭제</button>` : ""}</div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-sm btn-outline" id="btn-copy-kdoc-md">마크다운 원문 복사</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="closeModal()">닫기</button>
+        </div>
+      </div>`, (root) => {
+      root.querySelector("#btn-copy-kdoc-md").onclick = async () => {
+        try { await navigator.clipboard.writeText(d.content_md || ""); toast("마크다운 원문이 복사되었습니다.", "success"); } catch (_) { toast("복사 권한을 확인해 주세요.", "error"); }
+      };
+      const delBtn = root.querySelector("#btn-del-kdoc");
+      if (delBtn) {
+        delBtn.onclick = async () => {
+          await api(`/api/knowledge/${d.id}`, { method: "DELETE" });
+          closeModal();
+          toast("아카이브 문서가 삭제되었습니다.", "info");
+          window.renderCurrentView(true);
+        };
+      }
+    });
+  } catch (err) { toast(err.message, "error"); }
+};
+
+function renderPrecedentBriefHtml(brief) {
+  if (!brief) return "";
+  const terms = brief.expanded_terms || [brief.query];
+  const termsJson = JSON.stringify(terms).replace(/'/g, "&#39;");
+  return `
+    <div style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+      <div>
+        <span class="cssda-kicker">PRECEDENT BRIEFING · '${esc(brief.query)}'</span>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px;">
+          관련 문서 <strong>${brief.total_docs}건</strong>
+          ${brief.years_covered && brief.years_covered.length ? `(${brief.years_covered.join("년, ")}년 기록)` : ""}
+          · 연관 검색어: ${terms.slice(0, 6).map((t) => `<span class="badge badge-muted">${esc(t)}</span>`).join(" ")}
+        </div>
+      </div>
+    </div>
+    ${brief.total_docs === 0 ? `<div class="alert alert-warn">'${esc(brief.query)}'에 해당하는 업로드된 MD 기록이 아직 없습니다. 위에서 과거 주간보고서·큐시트 .md 파일을 드래그해 올려주세요!</div>` : `
+    <div class="kb-brief-grid">
+      <div class="panel" style="margin-bottom:0;">
+        <div class="panel-header">
+          <h3>① 챙겨야 할 것들 (과거 준비·체크사항 ${brief.checklist_to_prepare.length}건)</h3>
+        </div>
+        <div class="panel-body flush">
+          ${brief.checklist_to_prepare.map((c) => `
+            <div class="kb-chk-item">
+              <input type="checkbox" style="margin-top:3px;">
+              <div style="flex:1;min-width:0;">
+                <div>${highlightTermsHtml(c.item, terms)}</div>
+                <div style="font-size:11px;color:var(--muted);margin-top:3px;">
+                  출처: <a href="javascript:void(0)" onclick='openKnowledgeDocModal(${c.doc_id}, ${termsJson})' style="text-decoration:underline;">${esc(c.doc_date ? c.doc_date + " " : "")}${esc(c.source_title)}</a>
+                  ${c.section ? ` · [${esc(c.section)}]` : ""}
+                </div>
+              </div>
+            </div>`).join("") || `<div class="empty-state">추출된 준비·체크 항목이 없습니다. 우측 원문 발췌를 확인해 주세요.</div>`}
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:0;">
+        <div class="panel-header">
+          <h3>② 그동안 어떻게 했는지 (연도·문서별 진행 이력 ${brief.how_we_did_it.length}건)</h3>
+        </div>
+        <div class="panel-body flush">
+          ${brief.how_we_did_it.map((p) => `
+            <div class="kb-prec-card">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                <div>
+                  <span class="badge badge-confirmed">${esc(p.doc_type)}</span>
+                  ${p.doc_date ? `<span class="badge badge-info">${esc(p.doc_date)}</span>` : (p.doc_year ? `<span class="badge badge-info">${p.doc_year}년</span>` : "")}
+                  <strong style="font-size:14px;margin-left:4px;">${highlightTermsHtml(p.title, terms)}</strong>
+                </div>
+                <button class="btn btn-xs btn-primary nowrap" onclick='openKnowledgeDocModal(${p.doc_id}, ${termsJson})'>원문 보기 →</button>
+              </div>
+              ${(p.snippets || []).map((sn) => `
+                <div class="kb-snip">
+                  <span class="kb-snip-sec">${esc(sn.section)}</span>
+                  ${highlightTermsHtml(sn.text, terms)}
+                </div>`).join("") || `<div class="kb-snip">${highlightTermsHtml(p.summary, terms)}</div>`}
+            </div>`).join("")}
+        </div>
+      </div>
+    </div>`}`;
+}
+
 window.Views.documents = async function (container) {
+  const st = window.DocState;
+  // Support deep link #documents?doc=123
+  const hashQ = (location.hash || "").split("?")[1] || "";
+  const urlP = new URLSearchParams(hashQ);
+  const openDocParam = urlP.get("doc");
+
+  const tab = st.tab || "archive";
+  container.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h2>사역 전례 검색 · MD 아카이브 & 공유자료실</h2>
+        <p class="page-subtitle">ChatGPT로 정리한 과거 주간보고서·예배 큐시트(.md)를 한꺼번에 올리고, <strong>‘추수감사절’</strong>처럼 검색하면 챙겨야 할 것들과 과거 진행 기록이 자동 정리됩니다.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-outline" id="btn-open-md-paste">+ 마크다운 직접 붙여넣기</button>
+        <button class="btn btn-sm btn-primary" onclick="openNewDocModal()">+ Google Drive 링크 등록</button>
+      </div>
+    </div>
+    <div class="toolbar">
+      <div class="pill-tabs">
+        <button class="pill-tab ${tab === "archive" ? "active" : ""}" onclick="window.DocState.tab='archive';renderCurrentView()">MD 사역 아카이브 · 전례 검색</button>
+        <button class="pill-tab ${tab === "files" ? "active" : ""}" onclick="window.DocState.tab='files';renderCurrentView()">공유 파일 · Google Drive 링크</button>
+      </div>
+    </div>
+    <div id="docs-tab-body"><div class="loading-box">불러오는 중...</div></div>`;
+
+  const body = container.querySelector("#docs-tab-body");
+
+  container.querySelector("#btn-open-md-paste").onclick = () => {
+    openModal("마크다운(.md) 문서 직접 붙여넣기", `
+      <form id="md-paste-form">
+        <div class="form-row">
+          <div class="form-group"><label>문서 제목 (비워두면 첫 제목 자동 추출)</label><input name="title" placeholder="예: 2025 추수감사주일 청년예배 큐시트"></div>
+          <div class="form-group"><label>문서 분류</label>
+            <select name="doc_type"><option>자동 분류</option><option>예배 큐시트</option><option>주간보고서</option><option>행사 기획/결과</option><option>회의록</option><option>사역 매뉴얼</option><option>기타</option></select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>기준 날짜 (비워두면 본문에서 자동 인식)</label><input name="doc_date" type="date"></div>
+          <div class="form-group"><label>공개 범위</label>
+            <select name="visibility"><option value="public_staff">전체 교역자 공유</option><option value="restricted">제한 자료 (권한자만 검색/열람)</option></select>
+          </div>
+        </div>
+        <div class="form-group"><label>마크다운 본문 *</label><textarea name="content_md" required style="min-height:220px;" placeholder="# 2025-11-16 추수감사주일 예배 큐시트&#10;..."></textarea></div>
+        <div class="modal-actions"><button type="button" class="btn btn-outline" onclick="closeModal()">취소</button><button type="submit" class="btn btn-primary">아카이브 저장</button></div>
+      </form>`, (root) => {
+      root.querySelector("#md-paste-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const payload = Object.fromEntries(fd.entries());
+        payload.is_restricted = payload.visibility === "restricted" ? 1 : 0;
+        const r = await api("/api/knowledge/bulk", { method: "POST", body: { docs: [payload] } });
+        closeModal();
+        toast(`아카이브에 반영되었습니다 (신규 ${r.created}건, 갱신 ${r.updated}건).`, "success");
+        window.DocState.tab = "archive";
+        window.renderCurrentView(true);
+      };
+    });
+  };
+
+  if (tab === "archive") {
+    const params = new URLSearchParams();
+    if (st.query) params.set("q", st.query);
+    if (st.docType) params.set("doc_type", st.docType);
+    if (st.year) params.set("year", st.year);
+    const kData = await api(`/api/knowledge?${params.toString()}`);
+    const quickSeasons = ["추수감사절", "성탄절", "부활절", "고난주간", "해피데이", "수련회", "비전트립", "사랑의 헌금", "임명식", "세례", "새가족"];
+    const mergedTags = Array.from(new Set([...quickSeasons, ...(kData.available_tags || [])])).slice(0, 14);
+
+    body.innerHTML = `
+      <div class="kb-search-hero">
+        <div class="cssda-kicker" style="margin-bottom:8px;">PRECEDENT SEARCH · 축적된 문서 ${kData.total_archive_count}건</div>
+        <form id="kb-search-form" class="kb-search-row">
+          <input id="kb-search-input" type="search" value="${esc(st.query)}" placeholder="절기·행사·사역명을 입력하세요 (예: 추수감사절, 성탄절, 해피데이, 수련회, 사랑의 헌금)...">
+          <button type="submit" class="btn btn-primary" style="padding:0 24px;">전례 검색</button>
+          ${st.query ? `<button type="button" class="btn btn-outline" id="kb-clear-btn">초기화</button>` : ""}
+        </form>
+        <div class="kb-quick-tags">
+          <span style="font-size:11px;font-weight:800;color:var(--text-secondary);letter-spacing:0.08em;">자주 찾는 전례:</span>
+          ${mergedTags.map((tg) => `<button type="button" class="kb-tag-btn ${st.query === tg ? "active" : ""}" data-kb-tag="${esc(tg)}">${esc(tg)}</button>`).join("")}
+        </div>
+      </div>
+
+      ${st.query && kData.precedent_brief ? renderPrecedentBriefHtml(kData.precedent_brief) : ""}
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3>마크다운(.md) 일괄 업로드 (주간보고서 · 예배 큐시트 여러 개 한 번에 올리기)</h3>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="kb-up-type" style="width:auto;padding:4px 8px;font-size:12px;">
+              <option>자동 분류</option><option>예배 큐시트</option><option>주간보고서</option><option>행사 기획/결과</option><option>회의록</option><option>사역 매뉴얼</option>
+            </select>
+            <select id="kb-up-vis" style="width:auto;padding:4px 8px;font-size:12px;">
+              <option value="public_staff">전체 교역자 공유</option>
+              <option value="restricted">제한 자료 (권한자만)</option>
+            </select>
+          </div>
+        </div>
+        <div class="panel-body">
+          <input type="file" id="kb-md-file-input" accept=".md,.markdown,.txt" multiple class="hidden">
+          <div id="kb-md-dropzone" class="ad-dropzone" style="margin-bottom:0;">
+            <div class="ad-dropzone-title">클릭하여 .md 파일 여러 개 선택 또는 여기에 한꺼번에 끌어다 놓기</div>
+            <div class="ad-dropzone-sub">파일명·본문에서 날짜·분류(큐시트/주간보고서)·절기 태그·준비 체크사항을 자동 분석합니다 · 같은 파일 재업로드 시 중복 없이 자동 갱신</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3>아카이브 문서 목록 (${kData.docs.length}건)</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <select id="kb-filter-type" style="width:auto;padding:5px 9px;font-size:12px;">
+              <option value="">전체 분류</option>
+              ${["예배 큐시트", "주간보고서", "행사 기획/결과", "회의록", "사역 매뉴얼", "기타"].map((t) => `<option ${st.docType === t ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+            <select id="kb-filter-year" style="width:auto;padding:5px 9px;font-size:12px;">
+              <option value="">전체 연도</option>
+              ${(kData.available_years || []).map((y) => `<option value="${y}" ${String(st.year) === String(y) ? "selected" : ""}>${y}년</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="panel-body flush table-wrap">
+          <table class="data-table">
+            <thead><tr><th>날짜</th><th>분류</th><th>문서 제목 / 요약</th><th>자동 추출 태그</th><th>준비항목</th><th>열람</th></tr></thead>
+            <tbody>
+              ${kData.docs.map((d) => `
+                <tr>
+                  <td class="nowrap"><strong>${esc(d.doc_date || (d.doc_year ? d.doc_year + "년" : "-"))}</strong></td>
+                  <td class="nowrap"><span class="badge badge-info">${esc(d.doc_type)}</span></td>
+                  <td>
+                    <strong>${esc(d.title)}</strong> ${d.is_restricted ? `<span class="badge badge-restricted">제한</span>` : ""}
+                    <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">${esc((d.summary || "").slice(0, 100))}</div>
+                  </td>
+                  <td>${(d.tags || []).slice(0, 5).map((t) => `<span class="badge badge-muted" style="margin:1px;cursor:pointer;" data-kb-tag="${esc(t)}">#${esc(t)}</span>`).join("")}</td>
+                  <td class="nowrap">${(d.checklist || []).length}건</td>
+                  <td class="nowrap"><button class="btn btn-xs btn-primary" onclick='openKnowledgeDocModal(${d.id}, ${JSON.stringify(kData.expanded_terms || []).replace(/'/g, "&#39;")})'>원문 보기</button></td>
+                </tr>`).join("") || `<tr><td colspan="6" class="empty-state">아직 업로드된 마크다운(.md) 문서가 없습니다. 위 드래그 영역에 주간보고서·큐시트 .md 파일을 올려보세요!</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    // Bind search & filter controls
+    body.querySelector("#kb-search-form").onsubmit = (e) => {
+      e.preventDefault();
+      st.query = body.querySelector("#kb-search-input").value.trim();
+      window.renderCurrentView();
+    };
+    const clr = body.querySelector("#kb-clear-btn");
+    if (clr) clr.onclick = () => { st.query = ""; window.renderCurrentView(); };
+    body.querySelectorAll("[data-kb-tag]").forEach((btn) => {
+      btn.onclick = () => { st.query = btn.dataset.kbTag; window.renderCurrentView(); };
+    });
+    body.querySelector("#kb-filter-type").onchange = (e) => { st.docType = e.target.value; window.renderCurrentView(); };
+    body.querySelector("#kb-filter-year").onchange = (e) => { st.year = e.target.value; window.renderCurrentView(); };
+
+    // Bind multi-file .md drag-and-drop uploader
+    const fileInp = body.querySelector("#kb-md-file-input");
+    const dropzone = body.querySelector("#kb-md-dropzone");
+    const uploadMdFiles = async (fileList) => {
+      const files = Array.from(fileList || []).filter((f) => /\.(md|markdown|txt)$/i.test(f.name));
+      if (!files.length) { toast(".md 또는 .txt 마크다운 파일만 업로드할 수 있습니다.", "error"); return; }
+      const docType = body.querySelector("#kb-up-type").value;
+      const vis = body.querySelector("#kb-up-vis").value;
+      dropzone.querySelector(".ad-dropzone-title").textContent = `⏳ ${files.length}개 파일 분석 및 업로드 중...`;
+      try {
+        const docsPayload = [];
+        for (const f of files) {
+          const text = await f.text();
+          docsPayload.push({
+            source_filename: f.name,
+            content_md: text,
+            doc_type: docType,
+            visibility: vis,
+            is_restricted: vis === "restricted" ? 1 : 0,
+          });
+        }
+        const res = await api("/api/knowledge/bulk", { method: "POST", body: { docs: docsPayload } });
+        toast(`MD 아카이브 업로드 완료! (신규 ${res.created}건, 갱신 ${res.updated}건)`, "success");
+        window.renderCurrentView(true);
+      } catch (err) {
+        toast(err.message, "error");
+        dropzone.querySelector(".ad-dropzone-title").textContent = "클릭하여 .md 파일 여러 개 선택 또는 여기에 한꺼번에 끌어다 놓기";
+      }
+      fileInp.value = "";
+    };
+    dropzone.onclick = () => fileInp.click();
+    fileInp.onchange = () => uploadMdFiles(fileInp.files);
+    dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add("dragover"); };
+    dropzone.ondragleave = () => dropzone.classList.remove("dragover");
+    dropzone.ondrop = (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); uploadMdFiles(e.dataTransfer && e.dataTransfer.files); };
+
+    if (openDocParam) {
+      openKnowledgeDocModal(Number(openDocParam), st.query ? [st.query] : []);
+    }
+    return;
+  }
+
+  // Tab 2: Original Shared Google Drive & NAS Links
   const res = await api("/api/documents");
   const docs = res.documents || [];
   const sharedLinks = (window.AppState.meta && window.AppState.meta.shared_workspace_links) || [];
-  container.innerHTML = `
-    <div class="page-header">
-      <div><h2>공유자료 및 문서 관리</h2><p class="page-subtitle">기존 Google Workspace(Sheets/Docs/Drive) 및 ipTIME NAS 원본 자료 연결 허브 · 중복 생성 금지</p></div>
-      <button class="btn btn-primary" onclick="openNewDocModal()">+ 자료 링크 등록</button>
-    </div>
+  body.innerHTML = `
     <div class="panel">
       <div class="panel-header"><h3>Google Workspace · ipTIME NAS 연결 허브 (기존 원본 유지)</h3></div>
       <div class="panel-body flush table-wrap">
@@ -1072,16 +1451,21 @@ window.SearchState = { query: "" };
 
 window.Views.search = async function (container) {
   const q = window.SearchState.query;
-  const res = q ? await api(`/api/search?q=${encodeURIComponent(q)}`) : { answer: "상단 검색창에 자연어 질문이나 키워드를 입력해 주세요.", results: [] };
+  const res = q ? await api(`/api/search?q=${encodeURIComponent(q)}`) : { answer: "상단 검색창에 자연어 질문이나 키워드(예: 추수감사절, 이우성 다음 설교)를 입력해 주세요.", results: [] };
+  const prec = res.knowledge_precedents;
   container.innerHTML = `
     <div class="page-header">
-      <div><h2>통합 검색 결과</h2><p class="page-subtitle">열람 권한이 있는 데이터만 조회하며, DB에 없는 내용은 추측하지 않습니다.</p></div>
+      <div><h2>통합 검색 결과${q ? ` · '${esc(q)}'` : ""}</h2><p class="page-subtitle">열람 권한이 있는 일정·문서·과거 사역 아카이브(.md)만 조회하며, DB에 없는 내용은 추측하지 않습니다.</p></div>
+      <button class="btn btn-sm btn-outline" onclick="window.DocState.tab='archive';window.DocState.query='${esc(q)}';location.hash='#documents'">전례 아카이브에서 자세히 보기 →</button>
     </div>
     <div class="alert alert-info"><strong>답변 요약:</strong> ${esc(res.answer)}</div>
-    <div class="panel"><div class="panel-body flush">
+    ${prec ? renderPrecedentBriefHtml(prec) : ""}
+    <div class="panel">
+      <div class="panel-header"><h3>전체 매칭 항목 (${(res.results || []).length}건)</h3></div>
+      <div class="panel-body flush">
       ${(res.results || []).map((r) => `
-        <div style="padding:11px 16px;border-bottom:1px solid var(--border);cursor:pointer;" onclick="location.hash='${esc(r.link)}'">
-          <div><span class="badge badge-muted">${esc(r.type)}</span> <strong>${esc(r.title)}</strong></div>
+        <div style="padding:11px 16px;border-bottom:1px solid var(--border);cursor:pointer;" onclick="${r.doc_id ? `openKnowledgeDocModal(${r.doc_id}, ${JSON.stringify([q]).replace(/'/g, "&#39;")})` : `location.hash='${esc(r.link)}'`}">
+          <div><span class="badge ${r.type === "archive" ? "badge-changed" : "badge-muted"}">${esc(r.type === "archive" ? "전례 아카이브" : r.type)}</span> <strong>${esc(r.title)}</strong></div>
           <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px;">${esc(r.detail)}</div>
         </div>`).join("") || `<div class="empty-state">일치하는 검색 결과가 없습니다.</div>`}
     </div></div>`;

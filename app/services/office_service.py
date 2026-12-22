@@ -284,7 +284,7 @@ def create_vehicle_booking(conn, actor: Dict[str, Any], data: Dict[str, Any]) ->
             conn, actor,
             {
                 "title": f"[차량] {v['name']} - {data['purpose']}",
-                "ministry_type_name": "기타",
+                "ministry_type_name": "차량",
                 "department_id": data.get("department_id") or actor.get("department_id"),
                 "start_date": start_dt[:10], "end_date": end_dt[:10],
                 "start_time": start_dt[11:16] if len(start_dt) >= 16 else None,

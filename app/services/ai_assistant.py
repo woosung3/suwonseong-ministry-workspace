@@ -1204,6 +1204,24 @@ def search_workspace(conn, user: Dict[str, Any], query: str) -> Dict[str, Any]:
             continue
         results.append({"type": "announcement", "title": f"[공지] {a['title']}", "detail": a["content"][:90], "link": "#announcements"})
 
+    # 7. Markdown Knowledge Archive & Precedent Search ('추수감사절' 등 과거 주간보고서·큐시트 전례 검색)
+    from app.services.knowledge_service import search_knowledge_precedents
+    k_res = search_knowledge_precedents(conn, user, query=q)
+    precedents = k_res.get("precedent_brief")
+    if precedents and precedents["total_docs"] > 0:
+        answer_parts.append(
+            f"과거 사역 아카이브(.md)에서 '{q}' 관련 기록 {precedents['total_docs']}건과 준비·체크사항 {len(precedents['checklist_to_prepare'])}건을 찾았습니다."
+        )
+        for pdoc in precedents["how_we_did_it"][:8]:
+            snip_txt = pdoc["snippets"][0]["text"] if pdoc.get("snippets") else pdoc.get("summary", "")
+            results.append({
+                "type": "archive",
+                "title": f"[{pdoc['doc_type']}{' · ' + pdoc['doc_date'] if pdoc.get('doc_date') else ''}] {pdoc['title']}",
+                "detail": snip_txt[:130],
+                "link": f"#documents?doc={pdoc['doc_id']}",
+                "doc_id": pdoc["doc_id"],
+            })
+
     if not answer_parts:
         if results:
             answer_parts.append(f"'{q}'에 대해 열람 권한이 있는 데이터 {len(results)}건을 찾았습니다.")
@@ -1215,4 +1233,5 @@ def search_workspace(conn, user: Dict[str, Any], query: str) -> Dict[str, Any]:
         "answer": " ".join(answer_parts),
         "count": len(results),
         "results": results[:25],
+        "knowledge_precedents": precedents if (precedents and precedents["total_docs"] > 0) else None,
     }

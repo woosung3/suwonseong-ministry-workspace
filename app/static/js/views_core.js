@@ -530,7 +530,37 @@ window.CalState = {
   userId: "",
   deptId: "",
   mtypeId: "",
+  catGroup: "all", // all | worship | vehicle | wedding | staff | ministry
 };
+
+const CAL_CATEGORY_DEFS = [
+  { key: "all", label: "전체 종합", color: "#282828" },
+  { key: "worship", label: "예배 · 설교", color: "#282828" },
+  { key: "vehicle", label: "차량", color: "#2F5D50" },
+  { key: "wedding", label: "결혼 · 경조사", color: "#7C44D6" },
+  { key: "staff", label: "교역자 · 회의", color: "#6A523B" },
+  { key: "ministry", label: "양육 · 행사", color: "#35537A" },
+];
+
+function classifyCalendarEventGroup(e) {
+  const src = (e.source_type || "").toLowerCase();
+  const mt = e.ministry_type_name || "";
+  const title = e.title || "";
+  if (src === "vehicle_booking" || mt === "차량" || title.startsWith("[차량]")) return "vehicle";
+  if (src === "swswedding_sync" || mt === "결혼" || mt === "경조사" || title.startsWith("[결혼]") || title.includes("결혼")) return "wedding";
+  if (e.is_worship || /예배|기도회|워십|특새|월삭/.test(mt)) return "worship";
+  if (/회의|회식|휴가|출장|심방/.test(mt)) return "staff";
+  return "ministry";
+}
+
+function getCalendarChipColor(e) {
+  const grp = classifyCalendarEventGroup(e);
+  if (grp === "vehicle") return "#2F5D50";
+  if (grp === "wedding") return "#7C44D6";
+  if (grp === "worship") return "#282828";
+  if (grp === "staff") return "#6A523B";
+  return "#35537A";
+}
 
 window.Views.calendar = async function (container) {
   const st = window.CalState;
@@ -565,7 +595,12 @@ window.Views.calendar = async function (container) {
   if (st.deptId) params.set("department_id", st.deptId);
   if (st.mtypeId) params.set("ministry_type_id", st.mtypeId);
   const res = await api(`/api/events?${params.toString()}`);
-  const events = res.events || [];
+  const allEvents = res.events || [];
+  const catCounts = { all: allEvents.length, worship: 0, vehicle: 0, wedding: 0, staff: 0, ministry: 0 };
+  allEvents.forEach((e) => { catCounts[classifyCalendarEventGroup(e)] = (catCounts[classifyCalendarEventGroup(e)] || 0) + 1; });
+  const events = st.catGroup && st.catGroup !== "all"
+    ? allEvents.filter((e) => classifyCalendarEventGroup(e) === st.catGroup)
+    : allEvents;
 
   let bodyHtml = "";
   if (st.mode === "month") {
@@ -589,7 +624,7 @@ window.Views.calendar = async function (container) {
           </div>
           ${dayEvs.map((e) => `
             <div class="cal-chip ${e.status === "취소" ? "cancelled" : ""} ${e.status === "확인 필요" || !e.location_confirmed ? "warn-border" : ""}"
-                 style="background:${esc(e.ministry_type_color || "#1E3A5F")}"
+                 style="background:${getCalendarChipColor(e)}"
                  title="${esc(e.start_date)} ${esc(e.start_time ? (e.end_time ? `${e.start_time}~${e.end_time}` : e.start_time) : "")} ${esc(e.title)} (${esc(e.lead_name || "미정")})"
                  onclick='openEventModal(${JSON.stringify(e).replace(/'/g, "&#39;")})'>
               ${esc(e.start_time ? (e.end_time ? `${e.start_time}~${e.end_time} ` : `${e.start_time} `) : "")}${esc(e.title)}
@@ -600,7 +635,7 @@ window.Views.calendar = async function (container) {
       <div class="mobile-agenda-list hidden" style="border-top:2px solid var(--border);padding:12px;">
         <div style="font-weight:700;color:var(--navy);margin-bottom:8px;font-size:13.5px;">이번 달 일정 목록 (${events.length}건 · 탭하여 상세/수정)</div>
         ${events.map((e) => `
-          <div style="padding:9px 10px;border:1px solid var(--border);border-left:4px solid ${esc(e.ministry_type_color || "#1E3A5F")};border-radius:6px;margin-bottom:7px;background:#fff;cursor:pointer;"
+          <div style="padding:9px 10px;border:1px solid var(--border);border-left:4px solid ${getCalendarChipColor(e)};margin-bottom:7px;background:#fff;cursor:pointer;"
                onclick='openEventModal(${JSON.stringify(e).replace(/'/g, "&#39;")})'>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <strong>${esc(e.start_date.slice(5))}(${esc(e.weekday_kr)}) ${esc(e.start_time ? (e.end_time ? `${e.start_time}~${e.end_time}` : e.start_time) : (e.is_all_day ? "종일" : "미정"))}</strong>
@@ -625,7 +660,7 @@ window.Views.calendar = async function (container) {
               <tr class="${e.status === "취소" ? "row-cancelled" : ""}" style="cursor:pointer" onclick='openEventModal(${JSON.stringify(e).replace(/'/g, "&#39;")})'>
                 <td style="white-space:nowrap"><strong>${esc(e.start_date)}</strong> (${esc(e.weekday_kr)})</td>
                 <td>${esc(e.start_time ? `${e.start_time}${e.end_time ? "~" + e.end_time : ""}` : (e.is_all_day ? "종일" : e.relative_time_note || "미정"))}</td>
-                <td><span class="badge" style="background:${esc(e.ministry_type_color || "#1E3A5F")};color:#fff">${esc(e.ministry_type_name || "기타")}</span></td>
+                <td><span class="badge" style="background:${getCalendarChipColor(e)};color:#fff">${esc(e.ministry_type_name || "기타")}</span></td>
                 <td><strong>${esc(e.title)}</strong> ${e.is_recurring_instance ? `<span class="badge badge-muted">반복</span>` : ""} ${e.is_restricted ? `<span class="badge badge-restricted">제한</span>` : ""}</td>
                 <td>${e.location_confirmed && e.location ? esc(e.location) : `<span class="badge badge-warn">미확정</span>`}</td>
                 <td>${esc(e.lead_name || "미정")}</td>
@@ -641,9 +676,23 @@ window.Views.calendar = async function (container) {
     <div class="page-header">
       <div>
         <h2>통합 캘린더 · ${esc(label)}</h2>
-        <p class="page-subtitle">모든 예배·설교·양육·행사·교역자 일정이 단일 원본 DB에서 실시간 연동됩니다.</p>
+        <p class="page-subtitle">예배·설교·차량·결혼(swsyouth.org)·회의·양육 일정을 종합해 보고 카테고리별로 나눠 볼 수 있습니다.</p>
       </div>
-      <button class="btn btn-primary" onclick="openEventModal()">+ 새 일정 등록</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button class="btn btn-sm btn-green" id="btn-sync-wedding">swsyouth.org 결혼일정 동기화</button>
+        <a class="btn btn-sm btn-outline" href="https://yysmissionary.mycafe24.com/swswedding/" target="_blank" rel="noopener">결혼등록 사이트 ↗</a>
+        <button class="btn btn-sm btn-primary" onclick="openEventModal()">+ 새 일정 등록</button>
+      </div>
+    </div>
+
+    <!-- Category Filter Strip (전체 종합 + 예배/차량/결혼/교역자/양육 분리 보기) -->
+    <div class="vcal-legend" style="margin-bottom:12px;">
+      ${CAL_CATEGORY_DEFS.map((cat) => `
+        <button type="button" class="vcal-veh-pill ${st.catGroup === cat.key ? "active" : ""}" data-cal-cat="${cat.key}">
+          ${cat.key !== "all" ? `<span class="vcal-dot" style="background:${cat.color}"></span>` : ""}
+          <span>${esc(cat.label)}</span>
+          <span class="vcal-sub">${catCounts[cat.key] || 0}</span>
+        </button>`).join("")}
     </div>
 
     <div class="toolbar">
@@ -677,6 +726,24 @@ window.Views.calendar = async function (container) {
   container.querySelector("#cal-f-user").onchange = (e) => { st.userId = e.target.value; window.renderCurrentView(); };
   container.querySelector("#cal-f-dept").onchange = (e) => { st.deptId = e.target.value; window.renderCurrentView(); };
   container.querySelector("#cal-f-type").onchange = (e) => { st.mtypeId = e.target.value; window.renderCurrentView(); };
+  container.querySelectorAll("[data-cal-cat]").forEach((btn) => {
+    btn.onclick = () => { st.catGroup = btn.dataset.calCat; window.renderCurrentView(); };
+  });
+  container.querySelector("#btn-sync-wedding").onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "동기화 중...";
+    try {
+      const r = await api("/api/integrations/swswedding/sync", { method: "POST", body: {} });
+      toast(`swsyouth.org 결혼일정 동기화 완료! (신규 ${r.created}건, 갱신 ${r.updated}건)`, "success");
+      window.renderCurrentView(true);
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "swsyouth.org 결혼일정 동기화";
+    }
+  };
 };
 
 // =========================================================================
