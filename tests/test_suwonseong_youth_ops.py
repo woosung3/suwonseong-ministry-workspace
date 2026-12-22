@@ -551,6 +551,35 @@ class TestSuwonseongYouthOps(unittest.TestCase):
         self.assertEqual(weddings[1]["start_time"], "13:30")
         self.assertEqual(weddings[1]["end_time"], "14:30")
 
+    def test_14_cuesheet_and_ads_print_word_exports(self):
+        """예배 큐시트 및 광고관리 인쇄/PDF(HTML) · Word(.doc) 출력 엔드포인트 검증."""
+        admin = self._client()
+        admin.login("woosung@suwonseong.test")
+
+        # 1. Cuesheet print & Word exports
+        _, clist = admin.req("GET", "/api/cuesheets")
+        cs_id = clist["cuesheets"][0]["id"]
+        st_cp, html_cp = admin.req("GET", f"/api/cuesheets/{cs_id}/export?format=print")
+        self.assertEqual(st_cp, 200)
+        self.assertIn("수원성교회 청년공동체 예배 큐시트", html_cp)
+        self.assertIn("광고 멘트 · 주보 · 영상 자막 3영역 비교표", html_cp)
+
+        st_cw, doc_cw = admin.req("GET", f"/api/cuesheets/{cs_id}/export?format=word")
+        self.assertEqual(st_cw, 200)
+        self.assertIn("예배 순서", doc_cw)
+
+        # 2. Ads print & Word exports
+        st_ap, html_ap = admin.req("GET", "/api/ads/export?target_sunday=2026-12-27&format=print")
+        self.assertEqual(st_ap, 200)
+        self.assertIn("수원성교회 청년공동체 주일 광고 통합 원고", html_ap)
+        self.assertIn("주보 게재용 광고 원고", html_ap)
+        self.assertIn("인도자 구두광고 낭독 원고", html_ap)
+        self.assertIn("영상 · 방송팀 자막 정리", html_ap)
+
+        st_aw, doc_aw = admin.req("GET", "/api/ads/export?target_sunday=2026-12-27&format=word")
+        self.assertEqual(st_aw, 200)
+        self.assertIn("새가족 등록 안내", doc_aw)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -212,7 +212,7 @@ window.Views.dashboard = async function (container) {
                 <defs><path id="heroSealPath" d="M 60,60 m -42,0 a 42,42 0 1,1 84,0 a 42,42 0 1,1 -84,0"/></defs>
                 <circle cx="60" cy="60" r="56" fill="none" stroke="#282828" stroke-width="1.2"/>
                 <text font-size="8.4" font-weight="700" letter-spacing="2.6" fill="#282828">
-                  <textPath href="#heroSealPath" startOffset="4%">SUWONSEONG YOUTH · 2027 UBUNTU ·</textPath>
+                  <textPath href="#heroSealPath" startOffset="4%">SUWONSUNG YOUTH · 2027 UBUNTU ·</textPath>
                 </text>
                 <line x1="42" y1="49" x2="78" y2="49" stroke="#282828" stroke-width="1"/>
                 <text x="60" y="63" text-anchor="middle" font-size="10.5" font-weight="800" letter-spacing="1.6" fill="#282828">UBUNTU</text>
@@ -735,7 +735,8 @@ window.Views.calendar = async function (container) {
     btn.textContent = "동기화 중...";
     try {
       const r = await api("/api/integrations/swswedding/sync", { method: "POST", body: {} });
-      toast(`swsyouth.org 결혼일정 동기화 완료! (신규 ${r.created}건, 갱신 ${r.updated}건)`, "success");
+      const mInfo = (r.months_summary || []).slice(0, 5).map((m) => `${m.month}(${m.count})`).join(", ");
+      toast(`swsyouth.org 결혼일정 총 ${r.parsed_count}건 동기화 완료 (신규 ${r.created}, 갱신 ${r.updated})${mInfo ? ` · ${mInfo}` : ""}`, "success");
       window.renderCurrentView(true);
     } catch (err) {
       toast(err.message, "error");

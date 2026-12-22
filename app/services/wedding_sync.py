@@ -229,6 +229,12 @@ def sync_swswedding_to_calendar(
     log_audit(conn, "integration", 0, "sync", actor["id"], None, {"source": "swswedding", "created": created, "updated": updated}, "swsyouth.org 결혼일정 동기화")
     event_bus.publish("event_updated", {"source": "swswedding_sync", "created": created, "updated": updated})
 
+    months_count: Dict[str, int] = {}
+    for item in parsed:
+        ym = item["start_date"][:7]
+        months_count[ym] = months_count.get(ym, 0) + 1
+    months_summary = [{"month": k, "count": v} for k, v in sorted(months_count.items())]
+
     return {
         "source_url": target_url,
         "public_page_url": SWSWEDDING_PUBLIC_PAGE_URL,
@@ -237,5 +243,6 @@ def sync_swswedding_to_calendar(
         "skipped": max(0, len(raw_items) - len(parsed)),
         "created": created,
         "updated": updated,
+        "months_summary": months_summary,
         "synced_at": now,
     }

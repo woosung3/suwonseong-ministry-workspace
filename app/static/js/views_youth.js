@@ -277,7 +277,9 @@ window.Views.ads = async function (container) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary" onclick="openAdModal()">+ 새 광고 등록</button>
-        <button class="btn btn-green" onclick="location.hash='#cuesheets'">큐시트 · 5종 카톡 공유자료 보기 →</button>
+        <a class="btn btn-outline" href="/api/ads/export?target_sunday=${encodeURIComponent(data.target_sunday)}&format=print" target="_blank" rel="noopener">광고 인쇄 / PDF</a>
+        <a class="btn btn-green" href="/api/ads/export?target_sunday=${encodeURIComponent(data.target_sunday)}&format=word" download>Word(.doc) 다운로드</a>
+        <button class="btn btn-outline" onclick="location.hash='#cuesheets'">큐시트 · 5종 공유자료 →</button>
       </div>
     </div>
 

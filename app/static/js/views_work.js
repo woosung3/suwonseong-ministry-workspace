@@ -266,7 +266,8 @@ window.Views.cuesheets = async function (container) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">
         <button class="btn btn-primary" id="btn-create-cs">+ 예배 큐시트 생성/복제</button>
-        ${cs ? `<button class="btn btn-outline" onclick="window.print()">인쇄 / PDF</button>` : ""}
+        ${cs ? `<a class="btn btn-outline" href="/api/cuesheets/${cs.id}/export?format=print" target="_blank" rel="noopener">큐시트 인쇄 / PDF</a>` : ""}
+        ${cs ? `<a class="btn btn-green" href="/api/cuesheets/${cs.id}/export?format=word" download>Word(.doc) 다운로드</a>` : ""}
       </div>
     </div>
 

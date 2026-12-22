@@ -763,6 +763,110 @@ class MinistryHandler(BaseHTTPRequestHandler):
             self._send_json({"ad": create_ad(conn, user, self._read_json())}, status=201)
             return
 
+        if path == "/api/ads/export" and method == "GET":
+            fmt = (qs.get("format") or "print").lower()
+            target_sun = qs.get("target_sunday") or today_kst().isoformat()
+            ad_data = list_ads(conn, target_sun, include_expired=False)
+            active_ads = ad_data["active_ads"]
+            nc_text = ad_data["newcomer_ad_text"]
+
+            bul_rows = []
+            oral_blocks = [
+                "<p><strong>[도입 멘트]</strong><br>이제 교회 앞에 알리는 말씀 전합니다.<br>주보와 화면을 참고해 주시기 바랍니다.</p>"
+            ]
+            vid_blocks = []
+            comp_rows = []
+            b_no = 0
+            for a in active_ads:
+                b_txt = (a.get("bulletin_text") or "").strip()
+                o_txt = (a.get("oral_text") or "").strip()
+                v_txt = "(첨부된 이미지를 띄워주세요.)" if a.get("is_media_only") else (a.get("video_text") or b_txt).strip()
+                if a.get("use_bulletin"):
+                    b_no += 1
+                    extra = []
+                    if a.get("contact_info"):
+                        extra.append(a["contact_info"])
+                    if a.get("media_url"):
+                        extra.append("첨부 이미지 있음" if str(a["media_url"]).startswith("/api/uploads/") else a["media_url"])
+                    if a.get("qr_url"):
+                        extra.append("QR 이미지 첨부" if str(a["qr_url"]).startswith("/api/uploads/") else a["qr_url"])
+                    bul_rows.append(
+                        f"<div class='ad-item'><h4>{b_no}. {html.escape(a['title'])} <small>[{html.escape(a.get('category') or '')}]</small></h4>"
+                        f"<p>{html.escape(b_txt).replace(chr(10), '<br>')}</p>"
+                        + (f"<div class='meta-sub'>{' · '.join(html.escape(x) for x in extra)}</div>" if extra else "")
+                        + "</div>"
+                    )
+                if a.get("use_oral") and not a.get("is_welcome_linked"):
+                    oral_body = o_txt if o_txt else f"{a['title']} 안내입니다. {b_txt}"
+                    oral_blocks.append(
+                        f"<div class='ad-item'><h4>{html.escape(a['title'])} 안내입니다.</h4>"
+                        f"<p>{html.escape(oral_body).replace(chr(10), '<br>')}</p></div>"
+                    )
+                if a.get("use_video"):
+                    img_html = ""
+                    if fmt == "print" and a.get("media_url") and str(a["media_url"]).startswith("/api/uploads/"):
+                        img_html = f"<div style='margin-top:6px;'><img src='{html.escape(a['media_url'])}' style='max-height:130px;border:1px solid #999;'></div>"
+                    vid_blocks.append(
+                        f"<div class='ad-item'><h4>● {html.escape(a['title'])}</h4>"
+                        f"<p>{html.escape(v_txt).replace(chr(10), '<br>')}</p>{img_html}</div>"
+                    )
+                comp_rows.append(
+                    f"<tr><td>{b_no if a.get('use_bulletin') else '-'}</td>"
+                    f"<td><strong>{html.escape(a['title'])}</strong></td>"
+                    f"<td>{html.escape(b_txt if a.get('use_bulletin') else '(미게재)').replace(chr(10), '<br>')}</td>"
+                    f"<td>{html.escape(o_txt if a.get('use_oral') else '(미사용)').replace(chr(10), '<br>')}</td>"
+                    f"<td>{html.escape(v_txt if a.get('use_video') else '(미사용)').replace(chr(10), '<br>')}</td></tr>"
+                )
+            b_no += 1
+            bul_rows.append(f"<div class='ad-item'><h4>{b_no}. 새가족 등록 안내 <small>[고정 광고]</small></h4><p>{html.escape(nc_text)}</p></div>")
+
+            print_bar = "" if fmt == "word" else "<div class='print-bar no-print'><button onclick='window.print()'>인쇄 / PDF 저장</button></div>"
+            doc_html = f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
+            <title>수원성교회 청년공동체 광고 정리 ({html.escape(target_sun)})</title>
+            <style>
+              @page {{ size: A4; margin: 16mm; }}
+              body {{ font-family:'Pretendard','Apple SD Gothic Neo','Malgun Gothic',sans-serif; color:#111; max-width:860px; margin:20px auto; line-height:1.6; font-size:12.5px; }}
+              h1 {{ font-size:19px; text-align:center; border-bottom:2px solid #282828; padding-bottom:8px; margin-bottom:4px; }}
+              .meta {{ text-align:right; font-size:11.5px; color:#555; margin-bottom:14px; }}
+              h2 {{ font-size:14px; background:#E2DED1; padding:6px 10px; border-left:4px solid #282828; margin:16px 0 8px; }}
+              .ad-item {{ border-bottom:1px solid #ddd; padding:6px 4px; }}
+              .ad-item h4 {{ margin:0 0 3px; font-size:13px; }}
+              .ad-item p {{ margin:0; }}
+              .meta-sub {{ font-size:11px; color:#555; margin-top:3px; }}
+              table {{ width:100%; border-collapse:collapse; font-size:11.5px; margin-top:6px; }}
+              th,td {{ border:1px solid #333; padding:6px; vertical-align:top; text-align:left; }}
+              th {{ background:#F1EFE9; }}
+              .print-bar {{ text-align:right; margin-bottom:10px; }}
+              .print-bar button {{ background:#282828; color:#fff; border:none; padding:8px 16px; font-weight:700; cursor:pointer; }}
+              .page-break {{ page-break-before: always; }}
+              @media print {{ .no-print {{ display:none; }} body {{ margin:0; max-width:100%; }} }}
+            </style></head><body>
+            {print_bar}
+            <h1>수원성교회 청년공동체 주일 광고 통합 원고</h1>
+            <div class="meta">기준 주일: {html.escape(target_sun)} · 활성 광고 {len(active_ads)}건 + 새가족 고정 광고 · 출력일시: {html.escape(now_iso()[:16])}</div>
+            <h2>1. 주보 게재용 광고 원고</h2>
+            {''.join(bul_rows)}
+            <h2>2. 인도자 구두광고 낭독 원고</h2>
+            {''.join(oral_blocks)}
+            <h2>3. 영상 · 방송팀 자막 정리 (● 형식)</h2>
+            {''.join(vid_blocks) or '<p>영상 자막 대상 광고가 없습니다.</p>'}
+            <div class="page-break"></div>
+            <h2>4. 주보 · 구두광고 · 영상 자막 3채널 비교표</h2>
+            <table><thead><tr><th style="width:36px;">번호</th><th style="width:130px;">광고 제목</th><th>주보 문안</th><th>구두광고 멘트</th><th>영상 자막</th></tr></thead>
+            <tbody>{''.join(comp_rows) or '<tr><td colspan="5">활성 광고가 없습니다.</td></tr>'}</tbody></table>
+            </body></html>"""
+            raw = doc_html.encode("utf-8")
+            self.send_response(200)
+            if fmt == "word":
+                self.send_header("Content-Type", "application/msword; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="suwonsung_ads_{target_sun}.doc"')
+            else:
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+
         if path == "/api/ads/newcomer-mode" and method == "PUT":
             body = self._read_json()
             mode = body.get("mode", "regular")
@@ -842,6 +946,98 @@ class MinistryHandler(BaseHTTPRequestHandler):
             )
             event_bus.publish("cuesheet_updated", {"worship_service_id": ws_id})
             self._send_json({"ok": True})
+            return
+
+        m = re.match(r"^/api/cuesheets/(\d+)/export$", path)
+        if m and method == "GET":
+            fmt = (qs.get("format") or "print").lower()
+            cs = get_cuesheet(conn, int(m.group(1)))
+            outputs = generate_sunday_outputs(conn, cs["worship_service_id"])
+            roles = cs.get("live_roles") or {}
+            items_html = []
+            for idx, it in enumerate(cs.get("items") or [], start=1):
+                tech = " / ".join(x for x in [it.get("broadcast_cue"), it.get("screen_caption"), it.get("audio_cue"), it.get("media_cue")] if x)
+                prep = " / ".join(x for x in [it.get("praise_notes"), it.get("movement_notes"), it.get("special_notes")] if x)
+                content_cell = html.escape(it.get("content") or "")
+                if it.get("live_sermon_info"):
+                    content_cell += f"<div style='color:#444;font-size:10.5px;'>({html.escape(it['live_sermon_info'])})</div>"
+                items_html.append(
+                    f"<tr><td style='text-align:center;'>{idx}</td>"
+                    f"<td style='white-space:nowrap;'><strong>{html.escape(it.get('computed_start_time') or '')}~{html.escape(it.get('computed_end_time') or '')}</strong></td>"
+                    f"<td style='text-align:center;'>{it.get('duration_minutes', 0)}분</td>"
+                    f"<td><strong>{html.escape(it.get('item_title') or '')}</strong></td>"
+                    f"<td>{content_cell}</td>"
+                    f"<td style='white-space:nowrap;'>{html.escape(it.get('resolved_assignee') or '')}</td>"
+                    f"<td>{html.escape(it.get('location_note') or '')}</td>"
+                    f"<td>{html.escape(it.get('lighting_cue') or '')}</td>"
+                    f"<td>{html.escape(tech)}</td>"
+                    f"<td>{html.escape(prep)}</td></tr>"
+                )
+            comp_html = []
+            for row in outputs.get("comparison_rows") or []:
+                comp_html.append(
+                    f"<tr><td style='text-align:center;'>{row['number'] or '-'}</td>"
+                    f"<td><strong>{html.escape(row['title'])}</strong></td>"
+                    f"<td>{html.escape(row['oral_text']).replace(chr(10), '<br>')}</td>"
+                    f"<td>{html.escape(row['bulletin_text']).replace(chr(10), '<br>')}</td>"
+                    f"<td>{html.escape(row['video_text']).replace(chr(10), '<br>')}</td></tr>"
+                )
+            print_bar = "" if fmt == "word" else "<div class='print-bar no-print'><button onclick='window.print()'>인쇄 / PDF 저장</button></div>"
+            cs_html = f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
+            <title>예배 큐시트 ({html.escape(cs['start_date'])})</title>
+            <style>
+              @page {{ size: A4 landscape; margin: 12mm; }}
+              body {{ font-family:'Pretendard','Apple SD Gothic Neo','Malgun Gothic',sans-serif; color:#111; margin:16px auto; max-width:1120px; font-size:11.5px; line-height:1.45; }}
+              h1 {{ font-size:18px; text-align:center; border-bottom:2px solid #282828; padding-bottom:6px; margin:0 0 8px; }}
+              .meta-grid {{ width:100%; border-collapse:collapse; margin-bottom:10px; font-size:11.5px; }}
+              .meta-grid th {{ background:#E2DED1; border:1px solid #333; padding:5px 8px; width:95px; text-align:left; }}
+              .meta-grid td {{ border:1px solid #333; padding:5px 8px; }}
+              table.cue {{ width:100%; border-collapse:collapse; font-size:11px; }}
+              table.cue th {{ background:#282828; color:#fff; border:1px solid #333; padding:6px 5px; text-align:left; }}
+              table.cue td {{ border:1px solid #333; padding:5px; vertical-align:top; }}
+              h2 {{ font-size:14px; background:#E2DED1; padding:6px 10px; border-left:4px solid #282828; margin:14px 0 8px; }}
+              .print-bar {{ text-align:right; margin-bottom:10px; }}
+              .print-bar button {{ background:#282828; color:#fff; border:none; padding:8px 16px; font-weight:700; cursor:pointer; }}
+              .page-break {{ page-break-before: always; }}
+              @media print {{ .no-print {{ display:none; }} body {{ margin:0; max-width:100%; }} }}
+            </style></head><body>
+            {print_bar}
+            <h1>수원성교회 청년공동체 예배 큐시트 · {html.escape(cs['title'])}</h1>
+            <table class="meta-grid">
+              <tr>
+                <th>예배 일시</th><td><strong>{html.escape(cs['start_date'])}({html.escape(cs.get('weekday_kr') or '')}) {html.escape(cs.get('start_time') or '13:30')} ~ {html.escape(cs.get('estimated_end_time') or '')} (총 {cs.get('total_duration_minutes', 0)}분)</strong></td>
+                <th>장소 / 버전</th><td>{html.escape(cs.get('location') or '본당')} · {html.escape(cs.get('publish_stage') or '작업본')} (v{cs['version']})</td>
+              </tr>
+              <tr>
+                <th>설교 정보</th><td><strong>{html.escape(cs.get('preacher_name') or '미정')}</strong> · 제목: {html.escape(cs.get('sermon_title') or '미입력')} · 본문: {html.escape(cs.get('scripture') or '미입력')}</td>
+                <th>예배위원</th><td>인도: {html.escape(roles.get('예배 인도', '미정'))} / 초청: {html.escape(roles.get('예배로 초청', '미정'))} / 기도: {html.escape(roles.get('대표기도', '미정'))} / 봉헌: {html.escape(roles.get('봉헌', '미정'))} / 방송: {html.escape(roles.get('방송', '미정'))}</td>
+              </tr>
+            </table>
+            <table class="cue">
+              <thead><tr>
+                <th style="width:32px;">순</th><th style="width:82px;">Time</th><th style="width:42px;">R/T</th>
+                <th style="width:105px;">예배 순서</th><th>세부 내용</th><th style="width:82px;">담당자</th>
+                <th style="width:88px;">위치</th><th style="width:64px;">조명</th><th>방송 · 자막 · 음향</th><th>준비 · 특이사항</th>
+              </tr></thead>
+              <tbody>{''.join(items_html)}</tbody>
+            </table>
+            <div class="page-break"></div>
+            <h2>2페이지 · 광고 멘트 · 주보 · 영상 자막 3영역 비교표 ({html.escape(cs['start_date'])})</h2>
+            <table class="cue">
+              <thead><tr><th style="width:36px;">번호</th><th style="width:125px;">광고 제목</th><th>구두광고 멘트</th><th>주보 문안</th><th>영상 자막</th></tr></thead>
+              <tbody>{''.join(comp_html) or '<tr><td colspan="5">해당 주일 활성 광고가 없습니다.</td></tr>'}</tbody>
+            </table>
+            </body></html>"""
+            raw = cs_html.encode("utf-8")
+            self.send_response(200)
+            if fmt == "word":
+                self.send_header("Content-Type", "application/msword; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="suwonsung_cuesheet_{cs["start_date"]}.doc"')
+            else:
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
             return
 
         m = re.match(r"^/api/cuesheets/(\d+)/publish$", path)
@@ -1612,6 +1808,18 @@ def create_server(host: str = APP_HOST, port: int = APP_PORT, db_path: Optional[
     seed_initial_data(target_db, include_demo=True)
     if os.environ.get("ROSTER_MODE") == "suwonseong_youth":
         apply_real_youth_roster(target_db)
+        # Auto-sync public swsyouth.org wedding schedule on cloud boot (non-fatal if offline)
+        try:
+            conn = get_db(target_db)
+            try:
+                actor = dict_from_row(conn.execute("SELECT * FROM users WHERE role = 'system_admin' ORDER BY sort_order ASC LIMIT 1").fetchone())
+                if actor:
+                    sync_swswedding_to_calendar(conn, actor)
+                    conn.commit()
+            finally:
+                conn.close()
+        except Exception:
+            pass
 
     class ConfiguredHandler(MinistryHandler):
         pass
